@@ -120,8 +120,10 @@ export function HomeScreen() {
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search food or restaurants"
-              className="h-11 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] pl-10 pr-9 text-[14px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent)] focus:bg-white"
+              placeholder="Search dishes or cafes"
+              className={`h-11 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] pl-10 text-[14px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent)] focus:bg-white ${
+                searchQuery ? 'pr-9' : 'pr-3'
+              }`}
             />
             {searchQuery && (
               <button

@@ -10,10 +10,32 @@ import type { TelegramEnvironment, TelegramUserPreview } from '../types';
  * allowlisting, or accessing orders. Real verification must occur server-side
  * using `rawInitData` + HMAC-SHA256 with the Telegram bot token.
  */
+interface WindowWithTelegram extends Window {
+  Telegram?: {
+    WebApp?: {
+      initData?: string;
+      platform?: string;
+      version?: string;
+      colorScheme?: 'light' | 'dark';
+      initDataUnsafe?: {
+        user?: {
+          id?: number;
+          first_name?: string;
+          last_name?: string;
+          username?: string;
+          language_code?: string;
+        };
+      };
+      ready?: () => void;
+      expand?: () => void;
+    };
+  };
+  TelegramWebviewProxy?: unknown;
+}
+
 function getRawWebApp() {
   try {
     if (typeof window === 'undefined') return null;
-    // Prefer SDK instance; verify Telegram actually populated initData or a known platform
     if (WebApp && typeof WebApp.ready === 'function') {
       return WebApp;
     }
@@ -25,19 +47,51 @@ function getRawWebApp() {
 
 export function detectTelegramEnvironment(): TelegramEnvironment {
   const wa = getRawWebApp();
-  const rawInitData = wa?.initData ?? '';
-  const platform: string = wa?.platform ?? 'unknown';
-  const version = wa?.version ?? '0.0';
-  const colorScheme = wa?.colorScheme === 'dark' ? 'dark' : 'light';
+  const win = typeof window !== 'undefined' ? (window as WindowWithTelegram) : null;
+  const globalWa = win?.Telegram?.WebApp;
 
-  // Outside Telegram, @twa-dev/sdk reports platform="unknown" and empty initData.
-  // Checking both catches desktop/mobile web browsers accurately.
-  const isInsideTelegram =
+  const hash = typeof window !== 'undefined' ? window.location.hash : '';
+  const search = typeof window !== 'undefined' ? window.location.search : '';
+  const combinedParams = `${hash}&${search}`;
+  const hashParams = new URLSearchParams(hash.replace(/^#/, ''));
+  const searchParams = new URLSearchParams(search);
+
+  const rawInitData =
+    globalWa?.initData ||
+    wa?.initData ||
+    hashParams.get('tgWebAppData') ||
+    searchParams.get('tgWebAppData') ||
+    '';
+
+  const platform: string =
+    (globalWa?.platform && globalWa.platform !== 'unknown' ? globalWa.platform : '') ||
+    (wa?.platform && wa.platform !== 'unknown' ? wa.platform : '') ||
+    hashParams.get('tgWebAppPlatform') ||
+    searchParams.get('tgWebAppPlatform') ||
+    (win?.TelegramWebviewProxy ? 'android' : '') ||
+    'unknown';
+
+  const version =
+    globalWa?.version ||
+    wa?.version ||
+    hashParams.get('tgWebAppVersion') ||
+    searchParams.get('tgWebAppVersion') ||
+    '0.0';
+
+  const colorScheme =
+    (globalWa?.colorScheme ?? wa?.colorScheme) === 'dark' ? 'dark' : 'light';
+
+  const hasWebviewSignal =
     rawInitData.length > 0 ||
-    (platform !== 'unknown' && platform !== 'web' && platform !== '');
+    platform !== 'unknown' ||
+    Boolean(win?.TelegramWebviewProxy) ||
+    /tgWebApp(Data|Platform|Version)=/i.test(combinedParams) ||
+    (typeof navigator !== 'undefined' && /Telegram/i.test(navigator.userAgent));
+
+  const isInsideTelegram = hasWebviewSignal;
 
   let userPreview: TelegramUserPreview | null = null;
-  const unsafeUser = wa?.initDataUnsafe?.user;
+  const unsafeUser = globalWa?.initDataUnsafe?.user ?? wa?.initDataUnsafe?.user;
   if (unsafeUser && typeof unsafeUser.id === 'number') {
     userPreview = {
       id: unsafeUser.id,

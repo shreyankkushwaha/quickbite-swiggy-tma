@@ -25,8 +25,8 @@ export function ModeBanner() {
           )}
           <span className="truncate">
             {mode === 'development'
-              ? 'DEV MODE · Sample data only (no real orders)'
-              : 'PROD MODE LOCKED · Access required'}
+              ? 'DEV MODE · Sample data only'
+              : 'PROD MODE · Locked'}
           </span>
         </span>
         <span className="ml-2 inline-flex shrink-0 items-center gap-0.5 font-semibold underline-offset-2">

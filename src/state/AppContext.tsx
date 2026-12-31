@@ -115,7 +115,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
   const [pendingSwitch, setPendingSwitch] = useState<PendingRestaurantSwitch | null>(null);
 
-  const [telegram] = useState<TelegramEnvironment>(() => detectTelegramEnvironment());
+  const [telegram, setTelegram] = useState<TelegramEnvironment>(() =>
+    detectTelegramEnvironment()
+  );
   const [authState, setAuthState] = useState<AuthVerificationState>({
     status: 'idle',
     message: 'Waiting for verification check.',
@@ -135,17 +137,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => window.clearTimeout(t);
   }, [toastMessage]);
 
-  // Initialize Telegram WebApp SDK & attempt backend initData check (returns unconfigured on Spark)
+  // Initialize Telegram WebApp SDK, re-detect after script ready, and run backend initData check
   useEffect(() => {
     initTelegramMiniApp();
+    const detected = detectTelegramEnvironment();
+    setTelegram(detected);
+    const timer = window.setTimeout(() => {
+      setTelegram(detectTelegramEnvironment());
+    }, 250);
     let active = true;
-    verifyTelegramInitData(telegram.rawInitData).then((res) => {
+    verifyTelegramInitData(detected.rawInitData).then((res) => {
       if (active) setAuthState(res);
     });
     return () => {
       active = false;
+      window.clearTimeout(timer);
     };
-  }, [telegram.rawInitData]);
+  }, []);
 
   // Persist non-sensitive Dev Mode state locally
   useEffect(() => {

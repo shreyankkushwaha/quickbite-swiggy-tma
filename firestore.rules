@@ -1,0 +1,273 @@
+rules_version = '2';
+
+// ===============================================================
+// Swiggy Telegram Mini App — Cloud Firestore Security Rules
+// ===============================================================
+//
+// STATUS: FAIL-CLOSED PROTOTYPE (Firebase Spark Plan / ₹0 Budget)
+//
+// Active Security Posture:
+//   - There is NO Google login and NO Firebase Authentication on the
+//     current Spark setup (`request.auth` is always `null` for browser
+//     requests from Telegram Mini App clients).
+//   - Telegram `initDataUnsafe` is completely untrusted client-side data
+//     and can be trivially spoofed; it must NEVER be used for authz.
+//   - Consequently, ALL collections and documents are STRICTLY
+//     default-denied (`allow read, write: if false;`).
+//   - The Firebase Admin SDK (used ONLY on a future trusted backend)
+//     bypasses these rules.
+//
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Forbidden / Never Client-Accessible Collections (permanently locked):
+//   - swiggy_tokens/{document=**}   Swiggy access/refresh tokens & cookies
+//   - oauth_sessions/{document=**}  OAuth PKCE verifiers, state, auth codes
+//   - bot_secrets/{document=**}     Telegram bot token & webhook secret
+//   - tokens/{document=**}          Generic bearer/API/custom tokens
+//   - secrets/{document=**}         API keys, client secrets, signing keys
+//   - allowlist/{document=**}       Authorized Telegram user IDs (server-only)
+//
+// Future Optional Collections (DISABLED — see commented template below):
+//   Collection: users/{telegramUserId}
+//     Document ID: numeric Telegram user ID string (^[0-9]{1,20}$)
+//     Fields:
+//       - telegramUserId: string (required, immutable, == path ID)
+//       - displayName: string (required, 1..64 chars)
+//       - defaultAddressId: string (optional, ^[a-zA-Z0-9_-]{1,64}$)
+//       - createdAt: timestamp (required, immutable, == request.time on create)
+//       - updatedAt: timestamp (required, == request.time on create & update)
+//     No PII (email, phone, full address), roles, or tokens allowed.
+//
+//   Collection: users/{telegramUserId}/savedAddresses/{addressId}
+//     Document ID: ^[a-zA-Z0-9_-]{1,64}$
+//     Fields (non-sensitive cached labels & coarse coordinates only):
+//       - label: string (required, 1..40 chars, e.g. "Home", "Work")
+//       - lat: number (required, -90..90)
+//       - lng: number (required, -180..180)
+//       - createdAt: timestamp (required, immutable, == request.time on create)
+//       - updatedAt: timestamp (required, == request.time on create & update)
+//
+//   Collection: users/{telegramUserId}/orderRefs/{orderId}
+//     Document ID: Swiggy/internal order reference ID
+//     Read-only by owner; written ONLY by trusted backend Admin SDK
+//     after verified Swiggy order confirmation.
+//     Expected fields (server-managed, no tokens/credentials):
+//       - orderId: string
+//       - restaurantName: string
+//       - status: string
+//       - totalPaise: int
+//       - createdAt: timestamp
+//       - updatedAt: timestamp
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // -----------------------------------------------------------
+    // Explicit Deny: Sensitive Token, OAuth, Secret & Allowlist Paths
+    // -----------------------------------------------------------
+    // Swiggy access tokens, refresh tokens, client secrets, OAuth
+    // session/PKCE state, and Telegram bot tokens must NEVER be stored
+    // in client-accessible Firestore or exposed to browser clients.
+    // Keep these rules permanently `false` even after adding a backend.
+
+    match /swiggy_tokens/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /oauth_sessions/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /bot_secrets/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /tokens/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /secrets/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /allowlist/{document=**} {
+      allow read, write: if false;
+    }
+
+    // -----------------------------------------------------------
+    // Default Deny: All Other Collections & Documents
+    // -----------------------------------------------------------
+    // With no Firebase Authentication backend verifying Telegram
+    // `initData` HMAC-SHA256, `request.auth` is always null. Every
+    // client read and write is denied to prevent unauthorized access,
+    // spoofing via `initDataUnsafe`, and client-side tampering.
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===========================================================
+    // OPTIONAL FUTURE TEMPLATE (DISABLED — DO NOT UNCOMMENT YET)
+    // ===========================================================
+    //
+    // Prerequisites BEFORE uncommenting any rule below:
+    //   1. Deploy a trusted server-side backend (e.g., Cloud Function,
+    //      Cloud Run, or self-hosted service with Firebase Admin SDK).
+    //   2. Verify Telegram WebApp `initData` signature server-side using
+    //      HMAC-SHA256 with the Telegram bot token (per Telegram docs)
+    //      and validate `auth_date` freshness to prevent replay attacks.
+    //   3. Check the verified Telegram user ID against a server-side
+    //      allowlist (never readable/writable by clients).
+    //   4. Mint a Firebase Custom Token with:
+    //        uid = String(telegramUser.id)
+    //        claims = { allowlisted: true }   // optional; recommended
+    //      for a personal single-owner or invite-only app.
+    //   5. Exchange the Custom Token via `signInWithCustomToken()` on
+    //      the client. Never trust `initDataUnsafe` for authorization.
+    //   6. Keep ALL secret/token/OAuth/allowlist explicit deny rules
+    //      above AND the root default-deny rule active.
+    //   7. Replace `allow read, write: if false;` on specific paths
+    //      below only after thorough review and Rules Emulator testing.
+    //
+    // -----------------------------------------------------------
+    // Helper Functions
+    // -----------------------------------------------------------
+    //
+    // function isAuthenticated() {
+    //   return request.auth != null;
+    // }
+    //
+    // function isValidTelegramUserId(telegramUserId) {
+    //   return telegramUserId is string &&
+    //          telegramUserId.matches('^[0-9]{1,20}$');
+    // }
+    //
+    // // For a personal single-owner / invite-only app, require the
+    // // server-minted `allowlisted` custom claim. Only remove the
+    // // allowlisted check if you intentionally open the app to
+    // // arbitrary verified Telegram users.
+    // function isAllowlistedOwner(telegramUserId) {
+    //   return isAuthenticated() &&
+    //          isValidTelegramUserId(telegramUserId) &&
+    //          request.auth.uid == telegramUserId &&
+    //          ('allowlisted' in request.auth.token) &&
+    //          request.auth.token.allowlisted == true;
+    // }
+    //
+    // function hasRequiredFields(data, fields) {
+    //   return data.keys().hasAll(fields);
+    // }
+    //
+    // function hasOnlyAllowedFields(data, fields) {
+    //   return data.keys().hasOnly(fields);
+    // }
+    //
+    // function areImmutableFieldsUnchanged(fields) {
+    //   return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    // }
+    //
+    // function isValidAddressId(addressId) {
+    //   return addressId is string &&
+    //          addressId.matches('^[a-zA-Z0-9_-]{1,64}$');
+    // }
+    //
+    // function isValidCoord(val, minVal, maxVal) {
+    //   return (val is int || val is float) &&
+    //          val >= minVal &&
+    //          val <= maxVal;
+    // }
+    //
+    // // ---------------------------------------------------------
+    // // Domain Validators (call in BOTH create and update!)
+    // // ---------------------------------------------------------
+    //
+    // function isValidUserProfile(data, telegramUserId) {
+    //   let allowed = ['telegramUserId', 'displayName', 'defaultAddressId', 'createdAt', 'updatedAt'];
+    //   let required = ['telegramUserId', 'displayName', 'createdAt', 'updatedAt'];
+    //   return hasOnlyAllowedFields(data, allowed) &&
+    //          hasRequiredFields(data, required) &&
+    //          data.telegramUserId is string &&
+    //          data.telegramUserId == telegramUserId &&
+    //          data.displayName is string &&
+    //          data.displayName.size() >= 1 &&
+    //          data.displayName.size() <= 64 &&
+    //          (!('defaultAddressId' in data) || isValidAddressId(data.defaultAddressId)) &&
+    //          data.createdAt is timestamp &&
+    //          data.updatedAt is timestamp &&
+    //          // Enforce serverTimestamp() to prevent clock spoofing
+    //          data.updatedAt == request.time;
+    // }
+    //
+    // function isValidSavedAddress(data) {
+    //   let allowed = ['label', 'lat', 'lng', 'createdAt', 'updatedAt'];
+    //   let required = ['label', 'lat', 'lng', 'createdAt', 'updatedAt'];
+    //   return hasOnlyAllowedFields(data, allowed) &&
+    //          hasRequiredFields(data, required) &&
+    //          data.label is string &&
+    //          data.label.size() >= 1 &&
+    //          data.label.size() <= 40 &&
+    //          isValidCoord(data.lat, -90, 90) &&
+    //          isValidCoord(data.lng, -180, 180) &&
+    //          data.createdAt is timestamp &&
+    //          data.updatedAt is timestamp &&
+    //          data.updatedAt == request.time;
+    // }
+    //
+    // // ---------------------------------------------------------
+    // // Collection Rules
+    // // ---------------------------------------------------------
+    //
+    // // User profile & non-secret preferences (no PII/roles/tokens)
+    // match /users/{telegramUserId} {
+    //   allow read: if isAllowlistedOwner(telegramUserId);
+    //
+    //   allow create: if isAllowlistedOwner(telegramUserId) &&
+    //                    isValidUserProfile(request.resource.data, telegramUserId) &&
+    //                    request.resource.data.createdAt == request.time;
+    //
+    //   allow update: if isAllowlistedOwner(telegramUserId) &&
+    //                    isValidUserProfile(request.resource.data, telegramUserId) &&
+    //                    areImmutableFieldsUnchanged(['telegramUserId', 'createdAt']);
+    //
+    //   // Account deletion should be performed server-side via Admin SDK
+    //   // to clean up subcollections cleanly without leaving orphans.
+    //   allow delete: if false;
+    //
+    //   // Non-sensitive cached labels & coordinates (no full street PII)
+    //   match /savedAddresses/{addressId} {
+    //     allow read: if isAllowlistedOwner(telegramUserId);
+    //
+    //     allow create: if isAllowlistedOwner(telegramUserId) &&
+    //                      isValidAddressId(addressId) &&
+    //                      exists(/databases/$(database)/documents/users/$(telegramUserId)) &&
+    //                      isValidSavedAddress(request.resource.data) &&
+    //                      request.resource.data.createdAt == request.time;
+    //
+    //     allow update: if isAllowlistedOwner(telegramUserId) &&
+    //                      isValidAddressId(addressId) &&
+    //                      isValidSavedAddress(request.resource.data) &&
+    //                      areImmutableFieldsUnchanged(['createdAt']);
+    //
+    //     allow delete: if isAllowlistedOwner(telegramUserId);
+    //   }
+    //
+    //   // Order references: read-only by owner; NEVER client-writable.
+    //   // Written exclusively by the trusted backend Admin SDK after
+    //   // verified Swiggy order confirmation.
+    //   match /orderRefs/{orderId} {
+    //     allow read: if isAllowlistedOwner(telegramUserId);
+    //     allow write: if false;
+    //   }
+    // }
+    //
+    // // Note: Also guard `defaultAddressId` integrity if desired by
+    // // checking `exists(/databases/$(database)/documents/users/$(telegramUserId)/savedAddresses/$(data.defaultAddressId))`
+    // // (costs 1 extra document read on Spark Plan quota per write).
+    //
+    // ===========================================================
+  }
+}

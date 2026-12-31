@@ -1,0 +1,509 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>QuickBite Personal · Localhost Swiggy MCP</title>
+    <style>
+      :root {
+        --bg: #f6f6f3;
+        --card: #ffffff;
+        --ink: #171717;
+        --muted: #5c5c5c;
+        --line: rgba(23, 23, 23, 0.1);
+        --accent: #e8590c;
+        --accent-soft: #fff4ed;
+        --green: #15803d;
+        --red: #b91c1c;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: var(--bg);
+        color: var(--ink);
+        padding-bottom: 48px;
+      }
+      header {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        background: #fff;
+        border-bottom: 1px solid var(--line);
+        padding: 12px 16px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      header h1 { margin: 0; font-size: 16px; font-weight: 800; }
+      .pill {
+        font-size: 11px;
+        font-weight: 700;
+        padding: 4px 9px;
+        border-radius: 999px;
+        background: #fef3c7;
+        color: #92400e;
+      }
+      .pill.ok { background: #dcfce7; color: var(--green); }
+      main { max-width: 480px; margin: 0 auto; padding: 14px; display: flex; flex-direction: column; gap: 14px; }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 14px;
+      }
+      .card h2 { margin: 0 0 8px; font-size: 15px; font-weight: 800; }
+      .note { font-size: 12px; color: var(--muted); line-height: 1.45; margin: 0; }
+      .warn {
+        background: #fffbeb;
+        border: 1px solid #fde68a;
+        color: #92400e;
+        padding: 10px 12px;
+        border-radius: 12px;
+        font-size: 12px;
+        line-height: 1.4;
+      }
+      .err {
+        background: #fef2f2;
+        border: 1px solid #fecaca;
+        color: var(--red);
+        padding: 10px 12px;
+        border-radius: 12px;
+        font-size: 12.5px;
+      }
+      button, .btn {
+        appearance: none;
+        border: 0;
+        border-radius: 12px;
+        background: var(--accent);
+        color: #fff;
+        font-weight: 700;
+        font-size: 14px;
+        padding: 11px 14px;
+        cursor: pointer;
+        width: 100%;
+        text-align: center;
+        text-decoration: none;
+        display: inline-block;
+      }
+      button.secondary {
+        background: #f3f4f6;
+        color: var(--ink);
+        border: 1px solid var(--line);
+      }
+      button.small { padding: 7px 10px; font-size: 12px; width: auto; }
+      button:disabled { opacity: 0.5; cursor: not-allowed; }
+      input, select {
+        width: 100%;
+        padding: 10px 12px;
+        border-radius: 10px;
+        border: 1px solid var(--line);
+        font-size: 15px;
+        background: #fff;
+      }
+      .row { display: flex; gap: 8px; align-items: center; }
+      .item {
+        padding: 10px 0;
+        border-top: 1px solid var(--line);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+      }
+      .item:first-child { border-top: 0; padding-top: 2px; }
+      .item-title { font-size: 14px; font-weight: 700; }
+      .item-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+      details { margin-top: 8px; font-size: 11px; color: var(--muted); }
+      pre {
+        background: #171717;
+        color: #e5e5e5;
+        padding: 10px;
+        border-radius: 10px;
+        overflow-x: auto;
+        font-size: 11px;
+        max-height: 220px;
+      }
+      .hidden { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>QuickBite Personal</h1>
+      <span id="statusPill" class="pill">Checking...</span>
+    </header>
+
+    <main>
+      <div id="alertBox" class="err hidden"></div>
+
+      <div class="warn">
+        <strong>Real Swiggy Localhost Mode (₹0):</strong> Ye sirf aapke phone ke
+        <code>127.0.0.1:8787</code> par chalta hai. Order place karne se pehle
+        Swiggy mobile app band rakhein. Builders Club v1 mein COD cap <strong>₹1000</strong> hai.
+      </div>
+
+      <!-- Step 1: Login -->
+      <section class="card">
+        <h2>1. Swiggy Login (Phone + OTP)</h2>
+        <p id="authText" class="note">Connecting to local server...</p>
+        <div class="row" style="margin-top: 10px;">
+          <button id="loginBtn" onclick="startLogin()">Login with Swiggy</button>
+          <button id="logoutBtn" class="secondary hidden" onclick="logout()">Logout</button>
+        </div>
+      </section>
+
+      <!-- Step 2: Address -->
+      <section id="addrCard" class="card hidden">
+        <div class="row" style="justify-content: space-between; margin-bottom: 8px;">
+          <h2 style="margin: 0;">2. Saved Swiggy Address</h2>
+          <button class="secondary small" onclick="loadAddresses()">Refresh</button>
+        </div>
+        <select id="addrSelect"></select>
+        <p id="addrHint" class="note" style="margin-top: 6px;"></p>
+      </section>
+
+      <!-- Step 3: Search Restaurants -->
+      <section id="searchCard" class="card hidden">
+        <h2>3. Real Restaurants Search</h2>
+        <div class="row">
+          <input id="queryInput" placeholder="e.g. biryani, dosa, pizza" />
+          <button class="small" style="white-space: nowrap; padding: 11px 14px;" onclick="searchRestaurants()">Search</button>
+        </div>
+        <div id="restList" style="margin-top: 10px;"></div>
+      </section>
+
+      <!-- Step 4: Menu -->
+      <section id="menuCard" class="card hidden">
+        <div class="row" style="justify-content: space-between; margin-bottom: 6px;">
+          <h2 id="menuTitle" style="margin: 0;">Menu</h2>
+          <button class="secondary small" onclick="viewCart()">View Cart</button>
+        </div>
+        <div id="menuList"></div>
+      </section>
+
+      <!-- Step 5: Cart & Place Real Order -->
+      <section id="cartCard" class="card hidden">
+        <h2>4. Live Cart &amp; Place Real Order</h2>
+        <div id="cartSummary" class="note">Cart empty or not loaded yet.</div>
+        <div class="row" style="margin-top: 10px;">
+          <button class="secondary" onclick="viewCart()">Refresh Bill</button>
+          <button id="placeBtn" onclick="placeOrder()">Place Real COD Order</button>
+        </div>
+        <button class="secondary" style="margin-top: 8px;" onclick="flushCart()">Clear Cart</button>
+        <details>
+          <summary>Raw Swiggy cart response</summary>
+          <pre id="cartRaw"></pre>
+        </details>
+      </section>
+
+      <!-- Step 6: Orders & Tracking -->
+      <section id="ordersCard" class="card hidden">
+        <div class="row" style="justify-content: space-between; margin-bottom: 8px;">
+          <h2 style="margin: 0;">5. Real Orders &amp; Tracking</h2>
+          <button class="secondary small" onclick="loadOrders()">Refresh</button>
+        </div>
+        <div id="ordersList" class="note">No orders loaded yet.</div>
+        <details>
+          <summary>Raw Swiggy orders response</summary>
+          <pre id="ordersRaw"></pre>
+        </details>
+      </section>
+    </main>
+
+    <script>
+      let currentRest = null;
+
+      function showError(msg) {
+        const el = document.getElementById('alertBox');
+        if (!msg) { el.classList.add('hidden'); el.textContent = ''; return; }
+        el.textContent = msg;
+        el.classList.remove('hidden');
+      }
+
+      async function api(path, opts) {
+        showError('');
+        const res = await fetch(path, {
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          ...(opts || {}),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+        return data;
+      }
+
+      async function checkSession() {
+        try {
+          const s = await api('/api/swiggy/session');
+          const pill = document.getElementById('statusPill');
+          if (s.connected) {
+            pill.textContent = 'Swiggy Connected';
+            pill.classList.add('ok');
+            document.getElementById('authText').textContent = 'Logged in to Swiggy on localhost! Tokens stay in server memory.';
+            document.getElementById('loginBtn').textContent = 'Re-login Swiggy';
+            document.getElementById('logoutBtn').classList.remove('hidden');
+            ['addrCard', 'searchCard', 'cartCard', 'ordersCard'].forEach((id) =>
+              document.getElementById(id).classList.remove('hidden')
+            );
+            loadAddresses();
+          } else {
+            pill.textContent = 'Not Logged In';
+            pill.classList.remove('ok');
+            document.getElementById('authText').textContent = 'Tap below to sign in with your Swiggy Phone + OTP.';
+            document.getElementById('logoutBtn').classList.add('hidden');
+            ['addrCard', 'searchCard', 'menuCard', 'cartCard', 'ordersCard'].forEach((id) =>
+              document.getElementById(id).classList.add('hidden')
+            );
+          }
+        } catch (err) {
+          showError(err.message);
+        }
+      }
+
+      async function startLogin() {
+        try {
+          const { authorizeUrl } = await api('/api/swiggy/auth/start');
+          window.location.href = authorizeUrl;
+        } catch (err) {
+          showError(err.message);
+        }
+      }
+
+      async function logout() {
+        try {
+          await api('/api/swiggy/auth/logout', { method: 'POST' });
+          checkSession();
+        } catch (err) {
+          showError(err.message);
+        }
+      }
+
+      function selectedAddressId() {
+        return document.getElementById('addrSelect').value;
+      }
+
+      async function loadAddresses() {
+        try {
+          const data = await api('/api/swiggy/addresses');
+          const payload = data.data || data;
+          const list = payload.addresses || [];
+          const defaultId = payload.resolution?.defaultAddressId;
+          const sel = document.getElementById('addrSelect');
+          sel.innerHTML = '';
+          if (!list.length) {
+            document.getElementById('addrHint').textContent = 'No saved Swiggy addresses found. Add one in the Swiggy app first.';
+            return;
+          }
+          for (const a of list) {
+            const opt = document.createElement('option');
+            opt.value = a.id;
+            opt.textContent = `${a.addressCategory || a.annotation || 'Address'} — ${a.addressLine || a.address || a.id}`;
+            if (a.id === defaultId) opt.selected = true;
+            sel.appendChild(opt);
+          }
+          document.getElementById('addrHint').textContent = `${list.length} real saved Swiggy address(es) loaded.`;
+        } catch (err) {
+          showError(err.message);
+        }
+      }
+
+      async function searchRestaurants() {
+        const addressId = selectedAddressId();
+        const query = document.getElementById('queryInput').value.trim() || 'biryani';
+        if (!addressId) return showError('Please select a saved address first.');
+        const listEl = document.getElementById('restList');
+        listEl.innerHTML = '<p class="note">Searching real Swiggy restaurants...</p>';
+        try {
+          const data = await api(`/api/swiggy/restaurants?addressId=${encodeURIComponent(addressId)}&query=${encodeURIComponent(query)}`);
+          const payload = data.data || data;
+          const rests = payload.restaurants || [];
+          if (!rests.length) {
+            listEl.innerHTML = '<p class="note">No restaurants found for that query.</p>';
+            return;
+          }
+          listEl.innerHTML = '';
+          for (const r of rests.slice(0, 12)) {
+            const row = document.createElement('div');
+            row.className = 'item';
+            const status = r.availabilityStatus || '';
+            row.innerHTML = `<div><div class="item-title"></div><div class="item-sub"></div></div>`;
+            row.querySelector('.item-title').textContent = r.name || 'Restaurant';
+            row.querySelector('.item-sub').textContent = [status, r.rating ? '★ ' + r.rating : '', r.slaString || r.deliveryTime || ''].filter(Boolean).join(' · ');
+            const btn = document.createElement('button');
+            btn.className = 'small';
+            btn.textContent = 'Menu';
+            btn.onclick = () => loadMenu(r);
+            row.appendChild(btn);
+            listEl.appendChild(row);
+          }
+        } catch (err) {
+          listEl.innerHTML = '';
+          showError(err.message);
+        }
+      }
+
+      async function loadMenu(restaurant) {
+        const addressId = selectedAddressId();
+        currentRest = restaurant;
+        const card = document.getElementById('menuCard');
+        const listEl = document.getElementById('menuList');
+        card.classList.remove('hidden');
+        document.getElementById('menuTitle').textContent = restaurant.name || 'Menu';
+        listEl.innerHTML = '<p class="note">Loading live menu...</p>';
+        try {
+          const data = await api(`/api/swiggy/menu?addressId=${encodeURIComponent(addressId)}&restaurantId=${encodeURIComponent(restaurant.id)}`);
+          const payload = data.data || data;
+          const categories = payload.categories || [];
+          const items = categories.flatMap((c) => c.items || (c.subcategories || []).flatMap((s) => s.items || []));
+          if (!items.length) {
+            listEl.innerHTML = '<p class="note">No menu items returned on this page.</p>';
+            return;
+          }
+          listEl.innerHTML = '';
+          for (const item of items.slice(0, 25)) {
+            const price = item.price ?? item.defaultPrice ?? '';
+            const row = document.createElement('div');
+            row.className = 'item';
+            row.innerHTML = `<div><div class="item-title"></div><div class="item-sub"></div></div>`;
+            row.querySelector('.item-title').textContent = item.name || 'Item';
+            row.querySelector('.item-sub').textContent = `${price !== '' ? '₹' + price : 'Price in cart'}${item.inStock === false ? ' · Out of stock' : ''}`;
+            const btn = document.createElement('button');
+            btn.className = 'small';
+            btn.textContent = '+ Add';
+            btn.disabled = item.inStock === false;
+            btn.onclick = () => addToCart(item);
+            row.appendChild(btn);
+            listEl.appendChild(row);
+          }
+          card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } catch (err) {
+          listEl.innerHTML = '';
+          showError(err.message);
+        }
+      }
+
+      async function addToCart(item) {
+        if (!currentRest) return;
+        const addressId = selectedAddressId();
+        try {
+          await api('/api/swiggy/cart', {
+            method: 'POST',
+            body: JSON.stringify({
+              addressId,
+              restaurantId: currentRest.id,
+              restaurantName: currentRest.name,
+              cartItems: [{ menu_item_id: item.id, quantity: 1 }],
+            }),
+          });
+          viewCart();
+        } catch (err) {
+          showError(err.message);
+        }
+      }
+
+      async function viewCart() {
+        const addressId = selectedAddressId();
+        if (!addressId) return;
+        try {
+          const data = await api(`/api/swiggy/cart?addressId=${encodeURIComponent(addressId)}&restaurantName=${encodeURIComponent(currentRest?.name || '')}`);
+          document.getElementById('cartRaw').textContent = JSON.stringify(data, null, 2);
+          const toPay = data?.data?.pricing?.to_pay ?? data?.pricing?.to_pay;
+          document.getElementById('cartSummary').innerHTML =
+            toPay !== undefined
+              ? `<strong>Live Swiggy Total: ₹${toPay}</strong> (COD cap ₹1000)`
+              : 'Cart loaded — check raw Swiggy cart response below for exact breakdown.';
+          document.getElementById('cartCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        } catch (err) {
+          showError(err.message);
+        }
+      }
+
+      async function flushCart() {
+        try {
+          await api('/api/swiggy/cart/flush', { method: 'POST' });
+          document.getElementById('cartSummary').textContent = 'Swiggy cart cleared.';
+          document.getElementById('cartRaw').textContent = '';
+        } catch (err) {
+          showError(err.message);
+        }
+      }
+
+      async function placeOrder() {
+        const addressId = selectedAddressId();
+        if (!addressId || !currentRest) {
+          return showError('Select address, restaurant, and add at least one item first.');
+        }
+        const ok = confirm(
+          `REAL ORDER CONFIRMATION\n\nRestaurant: ${currentRest.name}\nPayment: Cash on Delivery (COD)\n\nCOD orders cannot be cancelled once placed. Place this REAL Swiggy order now?`
+        );
+        if (!ok) return;
+        const btn = document.getElementById('placeBtn');
+        btn.disabled = true;
+        btn.textContent = 'Placing order...';
+        try {
+          const res = await api('/api/swiggy/orders/place', {
+            method: 'POST',
+            body: JSON.stringify({
+              addressId,
+              restaurantName: currentRest.name,
+              paymentMethod: 'Cash',
+            }),
+          });
+          document.getElementById('ordersRaw').textContent = JSON.stringify(res, null, 2);
+          alert('Order response received! Check Orders & Tracking section below.');
+          loadOrders();
+        } catch (err) {
+          showError(err.message + ' — IMPORTANT: Check "Real Orders" before retrying because place_food_order is not idempotent.');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = 'Place Real COD Order';
+        }
+      }
+
+      async function loadOrders() {
+        try {
+          const data = await api('/api/swiggy/orders');
+          document.getElementById('ordersRaw').textContent = JSON.stringify(data, null, 2);
+          const orders = (data.data || data).orders || [];
+          const el = document.getElementById('ordersList');
+          if (!orders.length) {
+            el.textContent = 'No active/recent orders returned.';
+            return;
+          }
+          el.innerHTML = '';
+          for (const o of orders.slice(0, 6)) {
+            const div = document.createElement('div');
+            div.className = 'item';
+            const left = document.createElement('div');
+            const title = document.createElement('div');
+            title.className = 'item-title';
+            title.textContent = o.restaurantName || `Order ${o.orderId || ''}`;
+            const sub = document.createElement('div');
+            sub.className = 'item-sub';
+            sub.textContent = [o.orderStatus, o.etaText, o.orderId].filter(Boolean).join(' · ');
+            left.appendChild(title);
+            left.appendChild(sub);
+            div.appendChild(left);
+            if (o.trackUrl) {
+              const a = document.createElement('a');
+              a.className = 'btn small';
+              a.style.width = 'auto';
+              a.style.padding = '7px 10px';
+              a.style.fontSize = '12px';
+              a.href = o.trackUrl;
+              a.target = '_blank';
+              a.rel = 'noopener noreferrer';
+              a.textContent = 'Track';
+              div.appendChild(a);
+            }
+            el.appendChild(div);
+          }
+        } catch (err) {
+          showError(err.message);
+        }
+      }
+
+      checkSession();
+    </script>
+  </body>
+</html>

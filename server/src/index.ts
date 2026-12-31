@@ -1,4 +1,7 @@
+import fs from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   signSessionCookie,
   verifySessionCookie,
@@ -17,13 +20,18 @@ import {
   SwiggyMcpError,
 } from './swiggyMcp.js';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const LOCAL_MODE = process.env.LOCAL_MODE === 'true';
+const HOST = LOCAL_MODE ? '127.0.0.1' : '0.0.0.0';
 const PORT = Number(process.env.PORT ?? '8787');
 const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN ?? 'https://shreyankkushwaha.github.io';
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN ?? '';
 const SESSION_SECRET = process.env.SESSION_SIGNING_SECRET ?? '';
-const REDIRECT_URI = process.env.SWIGGY_OAUTH_REDIRECT_URI ?? '';
-const PROD_AUTHORIZED = process.env.SWIGGY_PROD_AUTHORIZED === 'true';
-const COOKIE_SECURE = process.env.COOKIE_SECURE !== 'false';
+const REDIRECT_URI =
+  process.env.SWIGGY_OAUTH_REDIRECT_URI ||
+  (LOCAL_MODE ? `http://localhost:${PORT}/api/swiggy/auth/callback` : '');
+const PROD_AUTHORIZED = LOCAL_MODE || process.env.SWIGGY_PROD_AUTHORIZED === 'true';
+const COOKIE_SECURE = LOCAL_MODE ? false : process.env.COOKIE_SECURE !== 'false';
 const ALLOWED_USERS = new Set(
   (process.env.ALLOWED_TELEGRAM_USER_IDS ?? '')
     .split(',')
@@ -65,6 +73,8 @@ function sendJson(res: http.ServerResponse, status: number, body: unknown, origi
 }
 
 function requireSession(req: http.IncomingMessage): string | null {
+  // LOCAL_MODE is strictly bound to 127.0.0.1 for single-user personal Termux/PC use.
+  if (LOCAL_MODE) return 'local-personal-user';
   const cookies = parseCookies(req.headers.cookie);
   const session = verifySessionCookie(cookies.qb_session, SESSION_SECRET);
   return session?.tgId ?? null;
@@ -88,11 +98,26 @@ const server = http.createServer(async (req, res) => {
   }
 
   try {
+    if (method === 'GET' && url.pathname === '/') {
+      const htmlPath = path.join(__dirname, '..', 'public', 'index.html');
+      if (fs.existsSync(htmlPath)) {
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.end(fs.readFileSync(htmlPath, 'utf8'));
+        return;
+      }
+    }
+
     if (url.pathname === '/health') {
       return sendJson(
         res,
         200,
-        { ok: true, swiggyProdAuthorized: PROD_AUTHORIZED, botConfigured: Boolean(BOT_TOKEN) },
+        {
+          ok: true,
+          localMode: LOCAL_MODE,
+          swiggyProdAuthorized: PROD_AUTHORIZED,
+          botConfigured: Boolean(BOT_TOKEN),
+        },
         origin
       );
     }
@@ -158,6 +183,12 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       await finishSwiggyOAuth(code, state);
+      if (LOCAL_MODE) {
+        res.statusCode = 302;
+        res.setHeader('Location', '/');
+        res.end();
+        return;
+      }
       res.statusCode = 200;
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.end(
@@ -166,7 +197,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // Protected routes require verified Telegram session
+    // Protected routes require verified Telegram session (or LOCAL_MODE loopback)
     const tgId = requireSession(req);
     if (!tgId) {
       return sendJson(res, 401, { error: 'Verified Telegram session required.' }, origin);
@@ -292,6 +323,10 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, () => {
-  console.log(`QuickBite Swiggy MCP backend listening on http://localhost:${PORT}`);
+server.listen(PORT, HOST, () => {
+  console.log(
+    `QuickBite Swiggy MCP server listening on http://${HOST}:${PORT} (${
+      LOCAL_MODE ? 'LOCAL_MODE personal' : 'production API'
+    })`
+  );
 });

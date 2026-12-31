@@ -1,0 +1,19 @@
+{
+  "name": "quickbite-swiggy-backend",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Trusted HTTPS backend for QuickBite Telegram Mini App — verifies Telegram initData HMAC-SHA256, runs Swiggy MCP OAuth 2.1 + PKCE, and proxies official mcp.swiggy.com/food tools.",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.8.0"
+  }
+}

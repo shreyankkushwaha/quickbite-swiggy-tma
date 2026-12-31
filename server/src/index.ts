@@ -16,6 +16,7 @@ import {
 import {
   callFoodTool,
   placeFoodOrderSafely,
+  resetMcpSession,
   SwiggyAuthRequiredError,
   SwiggyMcpError,
 } from './swiggyMcp.js';
@@ -182,7 +183,8 @@ const server = http.createServer(async (req, res) => {
         res.end('Missing code or state from Swiggy OAuth callback.');
         return;
       }
-      await finishSwiggyOAuth(code, state);
+      const authResult = await finishSwiggyOAuth(code, state);
+      resetMcpSession(authResult.tgId);
       if (LOCAL_MODE) {
         res.statusCode = 302;
         res.setHeader('Location', '/');
@@ -226,6 +228,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (method === 'POST' && url.pathname === '/api/swiggy/auth/logout') {
+      resetMcpSession(tgId);
       await logoutSwiggy(tgId);
       return sendJson(res, 200, { ok: true }, origin);
     }

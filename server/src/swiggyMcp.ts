@@ -11,6 +11,13 @@ import { getValidSwiggyAccessToken } from './swiggyOAuth.js';
  */
 
 export const BUILDERS_CLUB_MAX_CART_INR = 1000;
+const MCP_PROTOCOL_VERSION = '2025-03-26';
+
+const initializedUsers = new Set<string>();
+
+export function resetMcpSession(tgId: string): void {
+  initializedUsers.delete(tgId);
+}
 
 interface JsonRpcResponse {
   jsonrpc: '2.0';
@@ -49,6 +56,107 @@ function foodEndpoint(): string {
   return `${base}/food`;
 }
 
+function formatUpstreamError(status: number, body: string, contentType: string): string {
+  const isHtml = contentType.includes('html') || /^\s*<!doctype|^\s*<html/i.test(body);
+  if (isHtml) {
+    if (status === 403) {
+      return 'Swiggy returned HTTP 403 (edge/WAF blocked this request). Close the Swiggy mobile app, wait 15 seconds, check your internet/VPN, or try Re-login.';
+    }
+    return `Swiggy returned HTTP ${status} HTML error page (temporary glitch). Try again in a moment.`;
+  }
+  return `Swiggy MCP HTTP ${status}: ${body.slice(0, 300)}`;
+}
+
+async function postMcp(
+  token: string,
+  payload: Record<string, unknown>,
+  label: string
+): Promise<{ status: number; text: string; contentType: string; json: JsonRpcResponse | null }> {
+  const url = foodEndpoint();
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json, text/event-stream',
+      'MCP-Protocol-Version': MCP_PROTOCOL_VERSION,
+      'User-Agent': 'QuickBite-MCP-Client/1.0 (Node; StreamableHTTP)',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  });
+
+  const contentType = res.headers.get('content-type') ?? '';
+  const text = await res.text();
+  if (!res.ok) {
+    console.error(
+      `[Swiggy MCP] ${label} -> HTTP ${res.status} | content-type=${contentType} | server=${res.headers.get('server') ?? 'n/a'} | x-cache=${res.headers.get('x-cache') ?? 'n/a'}`
+    );
+  }
+
+  let json: JsonRpcResponse | null = null;
+  if (contentType.includes('event-stream')) {
+    const dataLine = text.split('\n').find((line) => line.startsWith('data:'));
+    if (dataLine) {
+      try {
+        json = JSON.parse(dataLine.slice(5).trim()) as JsonRpcResponse;
+      } catch {
+        json = null;
+      }
+    }
+  } else if (text.trim().startsWith('{')) {
+    try {
+      json = JSON.parse(text) as JsonRpcResponse;
+    } catch {
+      json = null;
+    }
+  }
+
+  return { status: res.status, text, contentType, json };
+}
+
+async function ensureInitialized(tgId: string, token: string): Promise<void> {
+  if (initializedUsers.has(tgId)) return;
+
+  const init = await postMcp(
+    token,
+    {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion: MCP_PROTOCOL_VERSION,
+        capabilities: {},
+        clientInfo: { name: 'quickbite-personal', version: '1.0.0' },
+      },
+    },
+    'initialize'
+  );
+
+  if (init.status === 401 || init.status === 419) {
+    initializedUsers.delete(tgId);
+    throw new SwiggyAuthRequiredError('Swiggy session expired. Please reconnect via Phone + OTP.');
+  }
+  if (init.status >= 400) {
+    throw new SwiggyMcpError(
+      formatUpstreamError(init.status, init.text, init.contentType),
+      init.status
+    );
+  }
+
+  // Send notifications/initialized (best-effort)
+  try {
+    await postMcp(
+      token,
+      { jsonrpc: '2.0', method: 'notifications/initialized' },
+      'notifications/initialized'
+    );
+  } catch {
+    // Non-fatal on stateless JSON mode
+  }
+
+  initializedUsers.add(tgId);
+}
+
 export async function callFoodTool<T = unknown>(
   tgId: string,
   name: string,
@@ -56,35 +164,45 @@ export async function callFoodTool<T = unknown>(
 ): Promise<T> {
   const token = await getValidSwiggyAccessToken(tgId);
   if (!token) {
+    initializedUsers.delete(tgId);
     throw new SwiggyAuthRequiredError();
   }
 
-  const res = await fetch(foodEndpoint(), {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify({
+  await ensureInitialized(tgId, token);
+
+  const res = await postMcp(
+    token,
+    {
       jsonrpc: '2.0',
       id: Date.now(),
       method: 'tools/call',
       params: { name, arguments: args },
-    }),
-  });
+    },
+    `tools/call:${name}`
+  );
 
   if (res.status === 401 || res.status === 419) {
+    initializedUsers.delete(tgId);
     throw new SwiggyAuthRequiredError('Swiggy session expired. Please reconnect via Phone + OTP.');
   }
-  if (!res.ok) {
-    const text = await res.text();
-    throw new SwiggyMcpError(`Swiggy MCP HTTP ${res.status}: ${text}`, res.status);
+  if (res.status >= 400) {
+    throw new SwiggyMcpError(
+      formatUpstreamError(res.status, res.text, res.contentType),
+      res.status
+    );
   }
 
-  const rpc = (await res.json()) as JsonRpcResponse;
+  const rpc = res.json;
+  if (!rpc) {
+    throw new SwiggyMcpError(
+      `Unexpected non-JSON response from Swiggy MCP (${res.contentType || 'unknown'}).`,
+      502
+    );
+  }
+
   if (rpc.error) {
     if (rpc.error.code === -32001) {
+      initializedUsers.delete(tgId);
       throw new SwiggyAuthRequiredError(rpc.error.message);
     }
     throw new SwiggyMcpError(rpc.error.message, 502, rpc.error.code);
